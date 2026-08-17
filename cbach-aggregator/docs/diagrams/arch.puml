@@ -1,0 +1,153 @@
+@startuml program architecture
+title cbach-aggregator — program architecture
+skinparam classAttributeIconSize 0
+hide empty members
+
+class Aggregator {
+  - config: AggregatorConfig
+  + run(): Result<(), AggregatorError>
+  + drain_stale(link, control): usize
+  - supervise(tasks): Result<(), AggregatorError>
+}
+
+note right of Aggregator
+  connections = 2·jobs + 2
+  Two per job are forced (a parked get,
+  a parked nask); the control listener
+  and the emitter are shared.
+end note
+
+package "config" {
+    class RawConfig {
+        + service / control / jobs: Option<String>
+        + from_env(): RawConfig
+    }
+    class AggregatorConfig {
+        + service: SocketAddr
+        + control: Leaf
+        + jobs: usize
+        + parse(raw): Result<Self, AggregatorError>
+    }
+    RawConfig ..> AggregatorConfig : validated into
+}
+
+package "model" {
+    class Directive {
+        + id: String
+        + origin / target: Leaf
+        + origin_pattern / target_pattern: Term
+        + operation: Operation
+        + agg_var: String
+        + window: Duration
+        + template(): Term
+        + from_bindings(resolving): Result<Self, Rejection>
+        + group_vars(): Vec<String>
+        + added(): Term
+    }
+    class Rejection {
+        + id: Option<String>
+        + reason: String
+    }
+    enum Operation {
+        Mean
+        Sum
+        Count
+        Min
+        Max
+        Last
+    }
+
+    note bottom of Directive
+      Validation guarantees the emitted term
+      is CLOSED, so an aggregate's tell can
+      never fail with an open term.
+    end note
+}
+
+package "aggregation" {
+    class Accumulator {
+        - operation: Operation
+        - accepted: u64
+        - sum / min / max: f64
+        - last: Option<String>
+        + accept(value): bool
+        + value(): Option<String>
+    }
+    class Window {
+        - groups: Map<GroupKey, Accumulator>
+        - dropped: u64
+        + accept(bindings): bool
+        + flush(): Vec<Term>
+    }
+    Window *-- Accumulator
+}
+
+package "runtime" {
+    class Job {
+        - directive: Directive
+        - origin / control / emitter: Link
+        + run(): Ended
+        - emit(window)
+        - consume(link, agent, tx)
+        - watch(link, agent, tx)
+    }
+    enum Ended {
+        Cancelled
+        Failed(String)
+    }
+    class Control {
+        - link: Link
+        - starter: JobStarter
+        + accept_once(): Accepted
+        + run()
+    }
+    interface JobStarter <<trait>> {
+        + start(directive): Result<(), String>
+    }
+    class Spawner
+    interface JobRegistry <<trait>> {
+        + claim(id): Result<(), String>
+        + release(id)
+    }
+    class Jobs {
+        - capacity: usize
+    }
+
+    Spawner ..|> JobStarter
+    Jobs ..|> JobRegistry
+    Control o-- JobStarter
+    Spawner *-- Jobs
+    Job ..> Ended
+}
+
+package "cbach-client-kit" <<Frame>> #DDDDDD {
+    interface Link <<trait>>
+    class ReconnectingLink
+    class Backoff
+    class "attempt / attempt_until" as Retry <<functions>>
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+    class Term
+    class AgentResolving
+    class "matching::apply" as Apply <<function>>
+}
+
+Aggregator *-- AggregatorConfig
+Aggregator ..> Control : runs
+Aggregator ..> Spawner : starts jobs through
+Spawner ..> Job : spawns
+Control ..> Directive : validates
+Directive *-- Operation
+Directive ..> Rejection : refuses with
+Job *-- Window
+Job o-- Link
+Job ..> Retry : emits through
+Control o-- Link
+Window ..> Apply : shapes the output with
+Window ..> Term
+Directive ..> AgentResolving : parsed from
+ReconnectingLink ..|> Link
+Retry ..> Backoff
+
+@enduml

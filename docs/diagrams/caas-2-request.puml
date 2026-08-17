@@ -1,0 +1,50 @@
+@startuml caas request
+title cBach as a service — 2. One agent, end to end
+
+actor Client
+participant "Connection\n<<cbach-service>>" as CONN
+participant "Evaluator\n<<cbach-engine>>" as EV
+participant "Engine\n<<cbach-engine>>" as ENG
+participant "Space\n<<cbach-engine>>" as SP
+participant "Blackboard\nzone_a" as BB
+
+== The client only builds and sends ==
+
+Client -> CONN : frame(Agent::to_bytes)\nask(city(?c))@zone_a
+CONN -> CONN : take_frame -> Agent::from_bytes
+CONN -> EV : evaluate(agent)
+activate EV
+
+== Reducing one primitive ==
+
+EV -> EV : substitute(action, bindings)
+EV -> EV : check_ground_location / check_ground_time
+EV -> ENG : send_action(action)
+activate ENG
+
+ENG -> ENG : TimeSpec::Duration -> absolute deadline\n(TimeSource::now)
+ENG -> ENG : Task::timed(action, deadline)\n-> (task, rx)
+ENG -> SP : handle_task(task)
+activate SP
+
+SP -> SP : resolve_or_create(zone_a)
+
+SP -> BB : handle_task(task)
+deactivate SP
+activate BB
+BB -> BB : entry_for(media), lock the (functor, arity) entry
+BB --> ENG : res_chanel <- Ok(city(namur))
+deactivate BB
+
+ENG --> EV : Media (the matched ground term)
+deactivate ENG
+
+EV -> EV : match_into(template, ground, bindings)
+
+== The reply ==
+
+EV --> CONN : AgentResolving { c -> namur }
+deactivate EV
+CONN -> Client : frame(Reply::Resolved)
+
+@enduml

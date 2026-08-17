@@ -1,0 +1,50 @@
+@startuml caas suspension
+title cBach as a service — 4. One client's primitive is woken by another
+
+actor "Client 1" as C1
+participant "Connection 1" as N1
+participant "Blackboard\nzone_a" as BB
+participant "Connection 2" as N2
+actor "Client 2" as C2
+
+C1 -> N1 : ask(token)@zone_a
+activate N1
+N1 -> BB : handle_task(ask)
+activate BB
+BB -> BB : entry_for(token), lock
+note right of BB
+  Absent. The task's response channel is
+  parked in the entry's bucket and the
+  lock is released; handle_task RETURNS.
+end note
+BB --> N1 : (nothing yet — awaiting the channel)
+deactivate BB
+
+...Client 1 is suspended. Its connection task is parked, not spinning...
+
+C2 -> N2 : tell(token)@zone_a
+activate N2
+N2 -> BB : handle_task(tell)
+activate BB
+BB -> BB : entry_for(token), lock
+BB -> BB : store.tell(token)
+BB -> BB : bucket.wake_asks(token, count)
+BB --> N2 : res_chanel <- Ok(token)
+BB --> N1 : res_chanel <- Ok(token)
+deactivate BB
+
+N2 -> C2 : Reply::Resolved
+deactivate N2
+N1 -> C1 : Reply::Resolved
+deactivate N1
+
+note across
+  This is the value of coordination AS A SERVICE:
+  the two clients never address one another. They
+  share one medium, and the shared medium is what
+  turns Client 2's `tell` into Client 1's wake-up.
+  Generative communication — decoupled in space,
+  in time, and in identity.
+end note
+
+@enduml

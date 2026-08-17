@@ -1,0 +1,26 @@
+@startuml deployment
+title Continuum Bach — Docker Compose deployment
+skinparam componentStyle rectangle
+
+node "Docker host" {
+  frame "cbach network" {
+    [cbach-service\n:2138] as SVC
+    [cbach-cli] as CLI
+
+    frame "continuum profile" {
+      [gateway\ncbach-service :2138] as GW
+      [bridge\ncbach-bridge] as BR
+      [ward\ncbach-service :2138] as WARD
+    }
+  }
+}
+
+actor "host CLI /\nother clients" as EXT
+
+CLI --> SVC : service:2138
+EXT --> SVC : 127.0.0.1:2138\n(published port)
+
+BR --> GW : gateway:2138\nask / get @outbox
+BR --> WARD : ward:2138\ntell @ward
+
+@enduml

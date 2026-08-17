@@ -1,0 +1,39 @@
+@startuml caas session
+title cBach as a service — 1. The session: one task per client
+
+actor "Client A" as A
+actor "Client B" as B
+participant "SocketListener" as L
+participant "Connection A" as CA
+participant "Connection B" as CB
+
+== Bind ==
+
+L -> L : bind(CBACH_BIND)
+
+== Accept ==
+
+A -> L : TCP connect
+L ->> CA : spawn(Connection::run)
+activate CA
+
+B -> L : TCP connect
+L ->> CB : spawn(Connection::run)
+activate CB
+
+
+== Serve ==
+
+A -> CA : framed Agent
+CA --> A : framed Reply
+
+B -> CB : framed Agent
+CB --> B : framed Reply
+
+== Close ==
+
+A -> CA : FIN
+CA -> CA : read_more() == 0
+destroy CA
+
+@enduml

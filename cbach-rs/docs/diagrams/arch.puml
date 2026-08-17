@@ -1,0 +1,87 @@
+@startuml cbach-rs architecture
+allowmixing
+title cBach-rs — client library architecture
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "cbach-rs" {
+
+  class Client {
+    - config: ClientConfig
+    + connect(): Connection
+    + run(agent: Agent): AgentResolving
+    + run_str(src): AgentResolving  <<feature lang>>
+  }
+
+  class ClientConfig {
+    + addr: SocketAddr
+  }
+
+  class Connection {
+    + run(agent: Agent): AgentResolving
+  }
+
+  interface Transport {
+    + request(agent: Agent): AgentResolving
+  }
+  class TcpTransport
+  Transport <|.. TcpTransport
+
+  package "builder" {
+    class "tell / ask / nask / get" as Prims
+    class "seq / par / choice" as Ops
+    interface AgentExt
+  }
+
+  class BlockingClient <<feature blocking>>
+  class lang <<feature lang>>
+
+  enum ClientError {
+    Connect(String)
+    Transport(String)
+    Protocol(String)
+    Coordination(CoordinationError)
+  }
+}
+
+package "cbach-rs-macros" <<proc-macro>> {
+  class "bach! { … }" as BachMacro
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+  enum Agent
+  class AgentResolving
+  enum CoordinationError
+  interface ToBytes
+  interface FromBytes
+}
+
+package "cbach-language" <<Frame>> #DDDDDD {
+  class "parse(): Agent" as LangParse
+}
+
+actor "Service\n(TCP)" as Service
+
+' --- relationships ---
+Client *-- ClientConfig
+Client ..> Connection : creates
+Connection o-- Transport
+' Connection ..> Agent : sends
+' Connection ..> AgentResolving : receives
+
+' Prims ..> Agent : build
+' Ops ..> Agent : compose
+' AgentExt ..> Agent : fluent compose
+BachMacro ..> builder : expands to
+
+BlockingClient ..> Client : wraps (block_on)
+lang ..> LangParse : parses
+lang ..> Client : run_str
+
+' TcpTransport ..> ToBytes : Agent::to_bytes
+' TcpTransport ..> FromBytes : AgentResolving::from_bytes
+TcpTransport ..> Service : TCP request/response
+ClientError ..> CoordinationError : maps
+
+@enduml

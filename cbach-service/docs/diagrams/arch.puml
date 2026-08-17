@@ -1,0 +1,83 @@
+@startuml program architecture
+skinparam classAttributeIconSize 0
+skinparam monochrome false
+hide empty members
+
+class Service {
+  - engine: Engine
+  - socket_listener: SocketListener
+  + run(): Result<(), ServiceError>
+}
+
+package "model" {
+    enum ServiceError {
+        BindError(String)
+        AcceptError(String)
+        ConnectionError(String)
+        InvalidMessage(String)
+        CoordinationFailed(CoordinationError)
+    }
+}
+
+package "communication" {
+
+    class SocketListener {
+        - addr: SocketAddr
+        - engine: Engine
+        + listen(): Result<(), ServiceError>
+        - spawn_connection(stream, id)
+    }
+
+    class Connection {
+        - stream: TCPStream
+        - engine: Engine
+        - name: String
+        - buffer: BytesMut
+        + run(): Result<(), ServiceError>
+        + read_more(): Result<usize, ServiceError>
+        + next_request(): Result<Option<Bytes>, ServiceError>
+        + write_reply(reply: Reply): Result<(), ServiceError>
+        + handle(payload: Byte[]): Reply
+    }
+
+    SocketListener ..> Connection : uses
+}
+
+package "cbach-engine" <<Frame>> #DDDDDD {
+    class Engine
+    class Evaluator
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+    enum Agent
+    enum AgentResolving
+    enum CoordinationError
+
+    enum Reply {
+        Resolved(AgentResolving)
+        Failed(CoordinationError)
+        Malformed(String)
+    }
+
+    class frame <<module>> {
+        + frame(payload): Bytes
+        + take_frame(buffer): Result<Option<Bytes>, String>
+    }
+}
+
+Connection ..> frame : frames / unframes
+Connection ..> Agent : decodes
+Connection ..> Evaluator : evaluates over engine clone
+Connection ..> Reply : replies
+Reply ..> AgentResolving : carries
+Reply ..> CoordinationError : carries
+Evaluator ..> Engine : resolves primitives via
+
+Service *- Engine
+Service *-- SocketListener
+' Service ..> ServiceError : throws
+' SocketListener ..> ServiceError : throws
+' Connection ..> ServiceError : throws
+ServiceError ..> CoordinationError : wraps
+
+@enduml

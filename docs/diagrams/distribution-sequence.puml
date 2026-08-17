@@ -1,0 +1,28 @@
+@startuml distribution sequence
+title Continuum Bach — carrying a term across layers (cbach-bridge)
+
+actor "Producer\n(client)" as P
+participant "Gateway service" as G
+participant "cbach-bridge" as BR
+participant "Ward service" as W
+
+BR -> G : ask(mean(?p,?v))@outbox
+
+P -> G : tell(mean(bed7,72))@outbox
+G --> P : Reply::Resolved
+
+G --> BR : Reply::Resolved {p -> bed7, v -> 72}
+
+loop until the ward accepts
+    BR -> W : tell(mean(bed7,72))@ward
+    alt ward unreachable
+        W --> BR : connect / transport failure
+    else accepted
+        W --> BR : Reply::Resolved
+    end
+end
+
+BR -> G : get(mean(bed7,72))@outbox
+G --> BR : Reply::Resolved
+
+@enduml

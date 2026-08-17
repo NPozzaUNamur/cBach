@@ -1,0 +1,33 @@
+@startuml caas reply
+title cBach as a service — 5. A failure is an answer, not a hang-up
+
+actor Client
+participant "Connection\n<<cbach-service>>" as CONN
+participant "Evaluator\n<<cbach-engine>>" as EV
+
+Client -> CONN : framed request
+
+alt frame length > MAX_FRAME_LEN (16 MiB)
+    CONN -> CONN : ServiceError::InvalidMessage
+    CONN -> Client : connection CLOSED
+
+else payload is not a decodable Agent
+    CONN -> Client : frame(Reply::Malformed)
+
+else the agent runs
+    CONN -> EV : evaluate(agent)
+    activate EV
+
+    alt it resolves
+        EV --> CONN : AgentResolving
+        CONN -> Client : frame(Reply::Resolved)
+    else it fails to coordinate
+        EV --> CONN : CoordinationError\n(Timeout, OpenTerm, Conflict,\nUnboundLocation, UnboundTime, …)
+        CONN -> Client : frame(Reply::Failed)
+    end
+    deactivate EV
+end
+
+...the loop continues with the next request on the same connection...
+
+@enduml

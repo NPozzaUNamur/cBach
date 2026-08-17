@@ -1,0 +1,54 @@
+@startuml engine sequence
+title cBach engine — handle_task, per primitive
+
+participant "Engine /\nEvaluator" as Engine
+participant "Blackboard" as BB
+participant "Store" as Store
+participant "Bucket" as Bucket
+
+Engine -> BB : handle_task(task)
+activate BB
+
+alt tell of an open term
+    BB --> Engine : Err(OpenTerm)
+else closed term / a template
+    BB -> BB : entry_for(Signature::of(term))\nlock the entry (atomic decision)
+
+    alt Tell(term)
+        BB -> Bucket : wake_asks(term)
+        BB -> Bucket : wake_one_get(term)
+        alt no live get consumed it
+            BB -> Store : tell(term)
+        end
+        BB --> Engine : Ok(term)
+
+    else Ask(template)
+        BB -> Store : ask(template)
+        alt a match
+            Store --> BB : matched term
+            BB --> Engine : Ok(matched)
+        else no match
+            BB -> Bucket : push_ask(template) [suspend]
+        end
+
+    else Nask(template)
+        BB -> Store : has_match(template)
+        alt has a match
+            BB -> Bucket : push_nask(template) [suspend]
+        else no match
+            BB --> Engine : Ok(template)
+        end
+
+    else Get(template)
+        BB -> Store : get(template)
+        alt a match (removed)
+            BB -> Bucket : wake_nasks(|t| store.has_match(t))
+            BB --> Engine : Ok(removed)
+        else no match
+            BB -> Bucket : push_get(template) [suspend]
+        end
+    end
+end
+deactivate BB
+
+@enduml

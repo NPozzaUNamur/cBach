@@ -1,0 +1,22 @@
+[package]
+name    = "cbach-rs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cbach-core = { path = "../cbach-core" }
+cbach-rs-macros = { path = "../cbach-rs-macros" }
+cbach-language = { path = "../cbach-language", optional = true }
+
+bytes = "1.12.0"
+tokio = { version = "1", features = ["full"] }
+mockall = "0.13.1"
+
+[features]
+default = ["blocking", "lang"]
+blocking = []
+lang = ["dep:cbach-language"]
+
+[dev-dependencies]
+cbach-engine = { path = "../cbach-engine" }
+cbach-service = { path = "../cbach-service" }

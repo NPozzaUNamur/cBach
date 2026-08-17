@@ -1,0 +1,65 @@
+services:
+  service:
+    build: .
+    image: cbach:latest
+    # CBACH_BIND=0.0.0.0:2138
+    networks: [cbach]
+    ports:
+      - "2138:2138"          # also reach the service from the host
+
+  cli:
+    build: .
+    image: cbach:latest
+    command: ["cbach-cli"]
+    depends_on: [service]
+    networks: [cbach]
+    stdin_open: true
+    tty: true
+    profiles: ["cli"]
+
+  ward:
+    build: .
+    image: cbach:latest
+    networks: [cbach]
+    ports:
+      - "2140:2138"          # the upper layer, reachable from the host
+    profiles: ["continuum"]
+
+  gateway:
+    build: .
+    image: cbach:latest
+    networks: [cbach]
+    ports:
+      - "2139:2138"          # the edge layer, reachable from the host
+    profiles: ["continuum"]
+
+  aggregator:
+    build: .
+    image: cbach:latest
+    command: ["cbach-aggregator"]
+    depends_on: [gateway]
+    networks: [cbach]
+    environment:
+      CBACH_AGG_SERVICE: gateway:2138
+      CBACH_AGG_CONTROL: control
+    restart: unless-stopped
+    profiles: ["continuum"]
+
+  bridge:
+    build: .
+    image: cbach:latest
+    command: ["cbach-bridge"]
+    depends_on: [gateway, ward]
+    networks: [cbach]
+    environment:
+      CBACH_BRIDGE_LOCAL: gateway:2138
+      CBACH_BRIDGE_PARENT: ward:2138
+      CBACH_BRIDGE_FORWARD: mean/2,alarm/1
+      CBACH_BRIDGE_OUTBOX: outbox
+      CBACH_BRIDGE_TARGET: ward
+    restart: unless-stopped   # a link that never comes back is an ops problem
+    profiles: ["continuum"]
+
+networks:
+  cbach:
+    driver: bridge

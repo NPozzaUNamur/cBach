@@ -1,0 +1,48 @@
+@startuml cbach-rs sequence
+title cBach-rs — sending an agent to a service
+
+actor Program
+participant "Client" as Client
+participant "Connection" as Conn
+participant "TcpTransport" as Tx
+participant "Service\n(TCP)" as Service
+
+== Build ==
+Program -> Program : build a cbach_core::Agent\n(builder / bach! / lang)
+
+== Connect ==
+Program -> Client : run(agent)
+activate Client
+Client -> Service : TcpStream::connect(addr)
+alt connect fails
+    Client --> Program : Err(ClientError::Connect)
+end
+Client -> Conn : Connection::new(transport)
+activate Conn
+
+== Round-trip ==
+Conn -> Tx : request(agent)
+activate Tx
+Tx -> Service : Agent::to_bytes  (write_all)
+note over Service
+  decodes the Agent, evaluates its
+  operators (; || +) server-side,
+  replies with an AgentResolving
+end note
+Service --> Tx : AgentResolving bytes  (single read)
+
+alt closed / IO error
+    Tx --> Conn : Err(ClientError::Transport)
+else undecodable reply
+    Tx --> Conn : Err(ClientError::Protocol)
+else ok
+    Tx --> Conn : AgentResolving::from_bytes
+end
+deactivate Tx
+
+Conn --> Client : Result<AgentResolving, ClientError>
+deactivate Conn
+Client --> Program : Result<AgentResolving, ClientError>
+deactivate Client
+
+@enduml

@@ -1,0 +1,48 @@
+@startuml system sequence
+title Continuum Bach — running an agent end-to-end
+
+actor User
+participant "cbach-cli" as CLI
+participant "cbach-rs" as RS
+participant "cbach-service" as SVC
+participant "Evaluator\n<<cbach-engine>>" as EV
+participant "Blackboard\n<<cbach-engine>>" as BB
+
+User -> CLI : tell(a) ; ask(a)
+CLI -> RS : lang::parse -> Agent
+RS -> RS : frame(Agent::to_bytes)
+RS -> SVC : framed bytes (TCP)
+SVC -> SVC : take_frame -> Agent::from_bytes
+
+alt payload decodes
+    SVC -> EV : evaluate(agent)
+    activate EV
+    EV -> BB : resolve tell(a)
+    EV -> BB : resolve ask(a)
+
+    alt evaluation succeeds
+        BB --> EV : media
+        EV --> SVC : AgentResolving
+        SVC -> SVC : frame(Reply::Resolved)
+    else coordination failure
+        BB --> EV : CoordinationError
+        EV --> SVC : CoordinationError
+        SVC -> SVC : frame(Reply::Failed)
+    end
+    deactivate EV
+else payload does not decode
+    SVC -> SVC : frame(Reply::Malformed)
+end
+
+SVC -> RS : framed bytes (TCP)
+RS -> RS : take_frame -> Reply::from_bytes
+RS --> CLI : AgentResolving | ClientError
+CLI --> User : a
+
+note over SVC, RS
+  The connection stays open in every branch:
+  only an I/O failure or a framing violation
+  ends it. See docs/wire-protocol.md.
+end note
+
+@enduml

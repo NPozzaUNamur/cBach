@@ -1,0 +1,13 @@
+[package]
+name    = "cbach-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "cbach-cli"
+path = "src/main.rs"
+
+[dependencies]
+cbach-rs = { path = "../cbach-rs" }
+cbach-core = { path = "../cbach-core" }
+rustyline = "15"

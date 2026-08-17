@@ -1,0 +1,146 @@
+@startuml program architecture
+title cbach-bridge — program architecture
+skinparam classAttributeIconSize 0
+skinparam monochrome false
+hide empty members
+
+class Bridge {
+  - config: BridgeConfig
+  + new(config: BridgeConfig): Bridge
+  + config(): BridgeConfig
+  + run(): Result<(), BridgeError>
+  - supervise(tasks: JoinSet): Result<(), BridgeError>
+}
+
+note right of Bridge
+  One Forwarder per signature, each in its
+  own task with its **own** pair of links:
+  a connection carries one request at a time,
+  so a shared link would let a quiet signature
+  block a busy one.
+end note
+
+package "config" {
+    class RawConfig {
+        + local: Option<String>
+        + parent: Option<String>
+        + forward: Option<String>
+        + outbox: Option<String>
+        + target: Option<String>
+        + lifetime: Option<String>
+        + from_env(): RawConfig
+    }
+
+    class BridgeConfig {
+        + local: SocketAddr
+        + parent: SocketAddr
+        + outbox: Option<Leaf>
+        + target: Option<Leaf>
+        + signatures: Vec<Signature>
+        + lifetime: Option<TimeSpec>
+        + parse(raw: RawConfig): Result<BridgeConfig, BridgeError>
+        + from_env(): Result<BridgeConfig, BridgeError>
+    }
+
+    RawConfig ..> BridgeConfig : validated into
+}
+
+package "model" {
+    class Signature {
+        - functor: String
+        - arity: usize
+        + template(): Term
+        + ground(resolving: AgentResolving): Option<Term>
+    }
+
+    enum BridgeError {
+        Configuration(String)
+        Forwarder(String)
+    }
+
+    note bottom of Signature
+      Terms are flat, so (functor, arity) is all
+      the shape a forwarder needs: it builds the
+      all-variable template and rebuilds the
+      ground term from the bindings it returns.
+    end note
+}
+
+package "forwarder" {
+    class Forwarder {
+        - signature: Signature
+        - local: Link
+        - parent: Link
+        - outbox: Option<Leaf>
+        - target: Option<Leaf>
+        - lifetime: Option<TimeSpec>
+        - backoff: Backoff
+        + run()
+        + forward_once(): Forwarded
+        - located(primitive, media, location, timing): Agent
+        - attempt(link, agent, backoff): Result<AgentResolving, ClientError>
+    }
+
+    enum Forwarded {
+        Term(Term)
+        Abandoned(String)
+    }
+
+    Forwarder ..> Forwarded : yields
+}
+
+package "link" {
+    interface Link <<trait>> {
+        + run(agent: Agent): Result<AgentResolving, ClientError>
+    }
+
+    class ReconnectingLink {
+        - client: Client
+        - connection: Mutex<Option<Connection>>
+        + new(addr: SocketAddr): ReconnectingLink
+        + addr(): SocketAddr
+    }
+
+    class "is_transient(error)" as Transient <<function>>
+
+    ReconnectingLink ..|> Link
+    Link ..> Transient : classifies failures with
+}
+
+package "backoff" {
+    class Backoff {
+        - base: Duration
+        - max: Duration
+        - failures: u32
+        + next_delay(): Duration
+        + reset()
+    }
+}
+
+package "cbach-rs" <<Frame>> #DDDDDD {
+    class Client
+    class Connection
+    enum ClientError
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+    enum Agent
+    class Term
+    class AgentResolving
+}
+
+Bridge *-- BridgeConfig
+Bridge ..> Forwarder : spawns one per signature
+Bridge ..> BridgeError : throws
+BridgeConfig *-- Signature
+Forwarder *-- Signature
+Forwarder *-- Backoff
+Forwarder o-- Link
+Forwarder ..> Agent : builds one primitive per step
+Signature ..> Term : templates / rebuilds
+Signature ..> AgentResolving : reads bindings from
+ReconnectingLink *-- Client
+ReconnectingLink *-- Connection
+Link ..> ClientError : throws
+
+@enduml

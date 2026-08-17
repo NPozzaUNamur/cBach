@@ -1,0 +1,119 @@
+@startuml cbach-bridge sequence
+title cbach-bridge — the forwarding loop for one signature
+
+actor "Producer\n(a client of the gateway)" as Prod
+participant "Bridge" as Bridge
+participant "Forwarder\nf/n" as Fwd
+participant "Backoff" as Back
+participant "local: Link" as Local
+participant "parent: Link" as Parent
+participant "Gateway service" as GW
+participant "Parent service" as PS
+
+== Bootstrap ==
+activate Bridge
+Bridge -> Bridge : BridgeConfig::from_env()
+
+alt required variable missing / unparsable
+    note over Bridge
+        BridgeError::Configuration
+        → exit(2). An unconfigured bridge
+        would carry nothing, so it is an
+        error rather than a no-op.
+    end note
+end
+
+loop for each configured signature
+    Bridge ->> Fwd : spawn run() with its own link pair
+    activate Fwd
+end
+
+== Step 1 — read, without consuming ==
+loop forever
+    Fwd -> Local : run(ask(f(?a0,…))@outbox)
+    activate Local
+    Local -> GW : framed Agent (TCP)
+    note over GW
+        Absent → the primitive **suspends
+        server-side**. An idle forwarder
+        sends no bytes at all: no polling,
+        no timer, no wakeups.
+    end note
+
+    Prod -> GW : tell(f(v0,…))@outbox
+    GW --> Prod : Reply::Resolved
+    note over Prod
+        Purely local, so it succeeds at once
+        even when the parent is unreachable.
+    end note
+
+    GW --> Local : Reply::Resolved {a0 -> v0, …}
+    Local --> Fwd : AgentResolving
+    deactivate Local
+
+    Fwd -> Fwd : signature.ground(resolving) : Term
+
+    alt a field was left unbound
+        note over Fwd : Forwarded::Abandoned → pause, next iteration
+    end
+
+== Step 2 — push to the parent ==
+    Fwd -> Parent : run(tell{lifetime}(f(v0,…))@target)
+    activate Parent
+    Parent -> PS : framed Agent (TCP)
+
+    alt connect / transport failure
+        PS --> Parent : —
+        Parent --> Fwd : ClientError::Connect | Transport
+        Fwd -> Back : next_delay()
+        activate Back
+        Back --> Fwd : jittered delay
+        deactivate Back
+        note over Fwd
+            Retry. The term stays on the outbox
+            throughout, so nothing is in flight
+            and no producer is blocked.
+        end note
+    else coordination / protocol failure
+        PS --> Parent : Reply::Failed
+        Parent --> Fwd : ClientError::Coordination
+        note over Fwd
+            Forwarded::Abandoned — **not** retried:
+            a term the parent always rejects would
+            otherwise stall the signature forever.
+        end note
+    else accepted
+        PS --> Parent : Reply::Resolved
+        Parent --> Fwd : AgentResolving
+        deactivate Parent
+
+== Step 3 — only now, consume locally ==
+        Fwd -> Local : run(get{5000ms}(f(v0,…))@outbox)
+        activate Local
+        Local -> GW : framed Agent (TCP)
+        GW --> Local : Reply::Resolved
+        Local --> Fwd : AgentResolving
+        deactivate Local
+
+        alt the local get failed
+            note over Fwd
+                The parent already holds the term,
+                so this is a **duplicate risk**,
+                not a loss — reported as such.
+            end note
+        else consumed
+            note over Fwd : Forwarded::Term — summarise *and flush*
+        end
+    end
+end
+deactivate Fwd
+deactivate Bridge
+
+note across
+  Consuming **last** is what makes delivery at-least-once:
+  a crash between the push and the consume re-forwards the
+  term on restart, rather than losing it. Duplicates are
+  therefore visible, which is the deliberate trade.
+end note
+
+@enduml

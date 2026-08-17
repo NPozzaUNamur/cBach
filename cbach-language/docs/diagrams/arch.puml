@@ -1,0 +1,27 @@
+@startuml cbach-language architecture
+skinparam classAttributeIconSize 0
+skinparam monochrome false
+hide empty members
+title cBach-language — syntax-only parser
+
+package "parser" {
+  class "parse(input): Agent" as Parse
+  class agent <<module>>
+  class primitive <<module>>
+  class media <<module>>
+
+  Parse ..> agent : uses
+  agent ..> primitive : leaves
+  agent ..> agent : ;  ||  +
+  primitive ..> media : token
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+  enum Agent
+  class Action
+}
+
+' Parse ..> Agent : produces
+primitive ..> Action : wraps
+
+@enduml

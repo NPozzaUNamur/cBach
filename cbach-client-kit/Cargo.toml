@@ -1,0 +1,27 @@
+[package]
+name = "cbach-client-kit"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cbach-core = { path = "../cbach-core" }
+cbach-rs = { path = "../cbach-rs", default-features = false }
+
+mockall = "0.13.1"
+tokio = { version = "1", features = ["full"] }
+
+# Only pulled in by the `test-support` feature, which lends dependents the
+# helpers that spin a real service up in-process.
+cbach-engine = { path = "../cbach-engine", optional = true }
+cbach-service = { path = "../cbach-service", optional = true }
+
+[features]
+# Expose `MockLink` to dependents' tests. `#[automock]` generates it for the
+# defining crate's own test build, so a dependent needs this to see it.
+mock = []
+# Lend `testing::start_service` and friends to dependents' integration tests.
+test-support = ["dep:cbach-engine", "dep:cbach-service"]
+
+[dev-dependencies]
+cbach-engine = { path = "../cbach-engine" }
+cbach-service = { path = "../cbach-service" }

@@ -1,0 +1,19 @@
+[workspace]
+members = [
+    "cbach-aggregator",
+    "cbach-bridge",
+    "cbach-client-kit",
+    "cbach-core",
+    "cbach-engine",
+    "cbach-language",
+    "cbach-cli",
+    "cbach-rs",
+    "cbach-rs-macros",
+    "cbach-service",
+]
+# workspace member.
+resolver = "3"
+
+[workspace.package]
+version      = "26.8.0"
+edition      = "2024"

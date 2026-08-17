@@ -1,0 +1,35 @@
+@startuml system architecture
+title Continuum Bach — system architecture (package dependencies)
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+hide empty members
+
+package "Client side" {
+  [cbach-cli] as CLI
+  [cbach-bridge\n(inter-service forwarder)] as BR
+  [cbach-rs\n(client library)] as RS
+  [cbach-rs-macros\n(bach! macro)] as MAC
+}
+
+package "Shared" #DDDDDD {
+  [cbach-core] as CORE
+  [cbach-language] as LANG
+}
+
+package "Service side" {
+  [cbach-service] as SVC
+  [cbach-engine] as ENG
+}
+
+CLI --> RS
+BR --> RS
+BR --> CORE
+RS --> MAC
+RS ..> LANG 
+RS --> CORE
+LANG --> CORE
+ENG --> CORE
+SVC --> ENG
+SVC --> CORE
+
+@enduml

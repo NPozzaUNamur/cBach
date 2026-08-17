@@ -1,0 +1,36 @@
+@startuml caas operators
+title cBach as a service — 3. Operators are reduced server-side
+
+participant "Evaluator\n<<cbach-engine>>" as EV
+participant "Engine\n<<cbach-engine>>" as ENG
+
+group Seq — A ; B : thread the bindings
+    EV -> ENG : send_action(tell(city(namur)))
+    ENG --> EV : city(namur)
+    EV -> EV : bindings := {}
+    EV -> ENG : send_action(ask(city(?c)))
+    ENG --> EV : city(namur)
+    EV -> EV : bindings := { c -> namur }
+end
+
+group Par — A || B : run both, then union
+    EV -> ENG : send_action(A)  [tokio::join!]
+    EV -> ENG : send_action(B)  [tokio::join!]
+    ENG --> EV : results of A and B
+    EV -> EV : merge_distinct(left, right)
+end
+
+group Choice — A + B : race, first success commits
+    EV -> ENG : send_action(A)  [tokio::select!]
+    EV -> ENG : send_action(B)  [tokio::select!]
+    ENG --> EV : A succeeds first
+    EV -> EV : commit A's bindings; drop B
+    
+end
+
+group Wait — wait(d) : the one agent touching no blackboard
+    EV -> ENG : wait(millis)
+    ENG --> EV : ()
+end
+
+@enduml

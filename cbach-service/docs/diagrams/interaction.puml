@@ -1,0 +1,76 @@
+@startuml cbach-service sequence
+title cBach-service — connection handling sequence
+
+actor "Client\n(remote agent)" as Client
+participant "Service" as Service
+participant "SocketListener" as Listener
+participant "Connection" as Conn
+participant "Evaluator\n<<cbach-engine>>" as Eval
+participant "Engine\n<<cbach-engine>>" as Engine
+
+== Bootstrap ==
+activate Service
+Service -> Listener : listen()
+activate Listener
+Listener -> Listener : bind(addr)
+
+alt bind fails
+    Listener --> Service : BindError
+end
+
+== Accept loop ==
+loop for each incoming client
+    Client -> Listener : TCP connect
+    Listener -> Listener : accept() : stream
+    Listener ->> Conn : spawn_connection(stream, id)
+    activate Conn
+
+    == Per-connection loop : Connection::run() ==
+    loop until stream closed or protocol violation
+        Client -> Conn : framed Agent bytes (TCP)
+
+        loop while next_request() yields a whole frame
+            Conn -> Conn : next_request() : Option<Bytes>
+
+            alt declared length > MAX_FRAME_LEN
+                note over Conn
+                    Err(ServiceError::InvalidMessage)
+                    → a framing violation is fatal:
+                    logged, task ends
+                end note
+            end
+
+            Conn -> Conn : handle(payload) : Agent::from_bytes
+
+            alt payload does not decode
+                Conn -> Client : frame(Reply::Malformed) (TCP)
+            else valid agent
+                Conn -> Eval : evaluate(agent)\n(over an engine clone)
+                activate Eval
+                loop for each primitive (per ; || + semantics)
+                    Eval -> Engine : send_event(Event::new(action))
+                    activate Engine
+                    Engine --> Eval : Result<Media, CoordinationError>
+                    deactivate Engine
+                end
+                Eval --> Conn : Result<AgentResolving, CoordinationError>
+                deactivate Eval
+
+                alt coordination failure
+                    Conn -> Client : frame(Reply::Failed) (TCP)
+                else Ok(resolving)
+                    Conn -> Client : frame(Reply::Resolved) (TCP)
+                end
+            end
+        end
+
+        Conn -> Conn : read_more() : n
+        alt n == 0 (client closed)
+            note over Conn : connection closed → task ends Ok
+        end
+    end
+    deactivate Conn
+end
+deactivate Listener
+
+@enduml

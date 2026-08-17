@@ -1,0 +1,24 @@
+[package]
+name = "cbach-aggregator"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "cbach-aggregator"
+path = "src/main.rs"
+
+[dependencies]
+cbach-client-kit = { path = "../cbach-client-kit" }
+cbach-core = { path = "../cbach-core" }
+# `lang` is needed: a directive carries its patterns as text.
+cbach-rs = { path = "../cbach-rs", default-features = false, features = ["lang"] }
+
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+# `tests/summarise_and_flush.rs` runs the aggregator and the bridge as the two
+# halves of summarise-and-flush, so it needs both clients.
+cbach-bridge = { path = "../cbach-bridge" }
+cbach-client-kit = { path = "../cbach-client-kit", features = ["mock", "test-support"] }
+cbach-engine = { path = "../cbach-engine" }
+cbach-service = { path = "../cbach-service" }

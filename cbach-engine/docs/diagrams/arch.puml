@@ -1,0 +1,158 @@
+@startuml program architecture
+skinparam classAttributeIconSize 0
+skinparam monochrome false
+hide empty members
+
+class Evaluator {
+    - engine: EngineTrait
+    ---
+    + evaluate(agent: Agent): AgentResolving
+}
+
+class Engine {
+    - blackboard: TaskHandler
+    - time: TimeSource
+    ---
+    + send_action(action: Action): Media
+    + execute(action: Action): Media
+    + wait(millis): ()
+    + tell / ask / nask / get(media: Media): Media
+    + tell_at / ask_at / nask_at / get_at(media, location): Media
+}
+
+interface TimeSource {
+    + now(): Instant
+    + arm(deadline: Instant, task)
+    + sleep_until(deadline: Instant)
+}
+
+interface TaskHandler {
+    + handle_task(task: Task)
+}
+
+package "model" {
+
+  class Task {
+    + action: Action
+    + res_chanel: Sender
+  }
+}
+
+package "space" {
+
+    class Space {
+        - blackboards: RwLock<Map<BbId, TaskHandler>>
+        - factory: BlackboardFactory
+        ---
+        + handle_task(task: Task)
+        - resolve_or_create(id): TaskHandler
+        - insert_if_absent(id): (TaskHandler, created)
+        - register(id): tell(blackboard(id))@registry
+        - target_of(action): BbId
+    }
+
+    interface BlackboardFactory {
+        + create(id: String): TaskHandler
+    }
+
+    class DefaultBlackboardFactory
+}
+
+package "blackboard" {
+
+    class Blackboard {
+        - entries: RwLock<Map<Signature, FunctorEntry>>
+        ---
+        + handle_task(task: Task)
+    }
+
+    class FunctorEntry {
+        - store: Store
+        - bucket: SuspensionBucket
+    }
+
+    class Store {
+        - occurrences: Map<args: Leaf[], Integer>
+        - expiries: Map<args: Leaf[], MinHeap<Instant>>
+        ---
+        + tell(term: Term, m: u32)
+        + tell_timed(term: Term, m: u32, deadline: Instant)
+        + ask(template: Term, m: u32): Option<Term>
+        + get(template: Term, m: u32): Option<Term>
+        + has_match(template: Term, m: u32): bool
+        + count(term: Term): u32
+        + expire_due(term: Term, now: Instant): bool
+    }
+
+    class SuspensionBucket {
+        - ask: (template, Sender)[]
+        - get: (template, Sender)[]
+        - nask: (template, Sender)[]
+        ---
+        + push(task: Task)
+        + push_ask / push_get / push_nask(template, sender)
+        + wake_asks(term): match templates
+        + wake_one_get(term): match, consume one
+        + wake_nasks(has_match): wake the unmatched
+    }
+
+    class Signature {
+        - functor: String
+        - arity: Integer
+        ---
+        + of(term: Term): Signature
+    }
+
+    Blackboard *-- "per signature" FunctorEntry
+    Blackboard ..> Signature : routes by
+    FunctorEntry *-- Store
+    FunctorEntry *-- SuspensionBucket
+}
+
+package "cbach-core" <<Frame>> #DDDDDD {
+    interface Coordination
+
+    class Action {
+        + primitive: Primitive
+        + media: Media
+        + location: Option<Leaf>
+        + timing: Option<TimeSpec>
+        + multiplicity: u32
+    }
+
+    enum Agent {
+        Primitive(Action)
+        Wait(TimeSpec)
+        Seq / Par / Choice
+    }
+
+    enum Primitive {
+        Tell
+        Ask
+        Nask
+        Get
+    }
+
+    enum AgentResolving
+}
+
+Engine .> Coordination : implements
+
+Blackboard ..|> TaskHandler
+Space ..|> TaskHandler
+DefaultBlackboardFactory ..|> BlackboardFactory
+DefaultBlackboardFactory ..> Blackboard : builds
+
+Engine *-- TaskHandler : (a Space in production)
+Engine ..> Task : builds & applies
+Engine o-- TimeSource : now + wait
+Space o-- "per BbId" TaskHandler : routes to
+Space --> BlackboardFactory : creates through
+Space ..> Action : routes by location
+Blackboard o-- TimeSource : arms expiry / timeout timers
+
+Evaluator ..> Engine : resolves primitives via
+Evaluator ..> Agent : reduces
+Evaluator ..> AgentResolving : produces
+
+@enduml

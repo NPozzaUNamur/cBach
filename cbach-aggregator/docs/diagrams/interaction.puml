@@ -1,0 +1,95 @@
+@startuml cbach-aggregator sequence
+title cbach-aggregator — installing, running and cancelling a job
+
+actor "Requester" as REQ
+participant "Control" as CTL
+participant "Job" as JOB
+participant "consumer\ntask" as CON
+participant "canceller\ntask" as CAN
+participant "Service" as SVC
+actor "Sensors" as SEN
+
+== Install ==
+
+CTL -> SVC : get(new(?id,…))@control
+note over SVC : parked — an idle\naggregator sends nothing
+
+REQ -> SVC : tell(new(job7,…))@control
+SVC --> CTL : bindings for all eight fields
+CTL -> CTL : Directive::from_bindings
+
+alt the directive is malformed
+    CTL -> SVC : tell(rejected(job7,"…"))@control
+    REQ -> SVC : ask(rejected(job7,?why))@control
+    note over REQ
+        A configuration channel that cannot
+        say NO is not a configuration channel:
+        without this the requester's ask would
+        park for ever.
+    end note
+else the directive runs
+    CTL -> SVC : tell(added(job7))@control
+    CTL ->> JOB : spawn
+    activate JOB
+    JOB ->> CON : spawn (own link)
+    JOB ->> CAN : spawn (own link)
+    REQ -> SVC : ask(added(job7))@control
+end
+
+== Run ==
+
+CON -> SVC : get(hr(?p,?v))@hr_in
+CAN -> SVC : nask(added(job7))@control
+note over SVC
+  Both parked. The nask costs nothing
+  while the term is present, and wakes
+  the instant it is taken.
+end note
+
+loop each reading
+    SEN -> SVC : tell(hr(bed7,72))@hr_in
+    SVC --> CON : {p -> bed7, v -> 72}
+    CON -> JOB : bindings (bounded mpsc)
+    note over CON
+      A full channel blocks the send, so
+      the next get is not issued and the
+      surplus stays on the blackboard.
+      Backpressure reaches the medium.
+    end note
+    CON -> SVC : get(hr(?p,?v))@hr_in
+end
+
+== Emit, every window ==
+
+JOB -> JOB : Window::flush — one term per group, then clear
+JOB -> SVC : tell(mean(bed7,71))@outbox
+note over JOB
+  Constant memory: a running accumulator
+  per key seen THIS window, never a
+  sample buffer. An empty window emits
+  nothing, not a zero.
+end note
+
+== Cancel ==
+
+REQ -> SVC : get(added(job7))@control
+SVC --> CAN : woken — the term is gone
+CAN -> JOB : cancelled (oneshot)
+JOB -> JOB : abort consumer and canceller
+JOB -> SVC : get{500ms}(added(job7))@control
+note over JOB
+  Teardown. After a cancellation this times
+  out harmlessly; after any other exit it
+  removes a registration that now lies.
+end note
+deactivate JOB
+
+note across
+  The job never selects over a coordination primitive.
+  Dropping an in-flight request would abandon a reply the
+  service has already sent — and for a `get`, silently lose
+  a term it had consumed. Channels and a timer are
+  cancel-safe; requests are not.
+end note
+
+@enduml

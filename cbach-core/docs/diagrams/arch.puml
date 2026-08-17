@@ -1,0 +1,95 @@
+@startuml program architecture
+skinparam classAttributeIconSize 0
+skinparam monochrome false
+hide empty members
+
+interface Coordination {
+  execute(action: Action): Media?
+  tell(media: Media): Media?
+  ask(media: Media): Media?
+  nask(media: Media): Media?
+  get(media: Media): Media?
+}
+
+package "model" {
+
+  enum CoordinationError {
+    ActionFailed(String)
+    InvalidMedia(String)
+    OpenTerm(String)
+    Conflict(String)
+  }
+
+  enum Primitive {
+  Tell
+  Ask
+  Get
+  Nask
+  }
+
+  class Term {
+  + functor: Box<str>
+  + args: Leaf[]
+  }
+
+  enum Leaf {
+  Atom(name)
+  Var(name)
+  }
+
+  class "matching" as Matching {
+  + matches(template, ground): Bindings?
+  + match_into(template, ground, &mut Bindings): bool
+  + apply(template, Bindings): Term
+  }
+
+  class Action {
+  + primitive: Primitive
+  + term: Term
+  }
+
+  enum Agent {
+  Primitive(Action)
+  Seq(Agent, Agent)
+  Par(Agent, Agent)
+  Choice(Agent, Agent)
+  }
+
+  class AgentResolving {
+  + bindings: Bindings
+  }
+
+  Term *-- Leaf
+  ' Matching ..> Term : template vs ground
+  Action *-- Term
+  Action *-- Primitive
+  Agent *-- Action
+  ' AgentResolving ..> Matching : Bindings
+}
+
+package "protocol" {
+
+  interface ToBytes {
+    to_bytes(): Byte[]
+  }
+
+  interface FromBytes {
+    from_bytes(bytes: Byte[]): Self?
+  }
+}
+
+Coordination ..> CoordinationError : throws
+
+' Action ..> ToBytes: implements
+' Action ..> FromBytes: implements
+
+' Agent ..> ToBytes: implements
+' Agent ..> FromBytes: implements
+
+' AgentResolving ..> ToBytes: implements
+' AgentResolving ..> FromBytes: implements
+
+' Term ..> ToBytes: implements
+' Term ..> FromBytes: implements
+
+@enduml
